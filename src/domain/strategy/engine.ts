@@ -1,4 +1,4 @@
-import { validateComparison, validateExplicit, validateWindows } from './inputs.ts';
+import { STRATEGY_LIMITS, validateComparison, validateExplicit, validateWindows } from './inputs.ts';
 import type { Assumptions, DryCompound, ExplicitPlan, StrategyValidation, WindowPlan } from './inputs.ts';
 
 export { DRY_COMPOUNDS, STRATEGY_LIMITS, validateComparison } from './inputs.ts';
@@ -68,6 +68,11 @@ export type StrategyComparison = {
   difference: TimeComponents;
   cumulativeDelta: { lap: number; differenceMs: number }[];
   lowerTime: 'one-stop' | 'two-stop' | 'equal';
+  breakEven: {
+    tiePitLossMs: number;
+    range: 'below' | 'within' | 'above';
+    marginMs: number;
+  };
   search: { oneStop: SearchResult; twoStop: SearchResult } | null;
 };
 
@@ -161,6 +166,8 @@ function search(assumptions: Assumptions, plan: WindowPlan): SearchResult {
 function combine(oneStop: ModeledStrategy, twoStop: ModeledStrategy, searches: StrategyComparison['search']): StrategyComparison {
   const a = oneStop.totals, b = twoStop.totals;
   const difference = components(b.baseMs - a.baseMs, b.degradationMs - a.degradationMs, b.pitLossMs - a.pitLossMs);
+  // The extra stop costs exactly one pit loss. Within each search, all candidates pay the same loss.
+  const tiePitLossMs = (a.baseMs + a.degradationMs) - (b.baseMs + b.degradationMs);
   const cumulativeDelta = oneStop.laps.map((lap, index) => {
     const other = twoStop.laps[index];
     if (!other) throw new Error('Compared strategies must have the same race length.');
@@ -170,6 +177,11 @@ function combine(oneStop: ModeledStrategy, twoStop: ModeledStrategy, searches: S
     status: 'modeled', classification: 'modeled', modelVersion: STRATEGY_MODEL_VERSION,
     mode: searches ? 'windows' : 'explicit', oneStop, twoStop, difference, cumulativeDelta, search: searches,
     lowerTime: difference.totalMs === 0 ? 'equal' : difference.totalMs > 0 ? 'one-stop' : 'two-stop',
+    breakEven: {
+      tiePitLossMs,
+      range: tiePitLossMs < 0 ? 'below' : tiePitLossMs > STRATEGY_LIMITS.maxPitLossMs ? 'above' : 'within',
+      marginMs: Math.abs(difference.totalMs),
+    },
   };
 }
 

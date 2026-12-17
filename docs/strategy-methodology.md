@@ -71,6 +71,24 @@ estimate, a negative result favors the two-stop estimate and zero is a tie.
 The base pace, degradation and pit-loss differences sum exactly to the final
 difference.
 
+## Pit-loss break-even
+
+Let D₁ and D₂ be the one-stop and two-stop driving totals (base pace plus
+degradation) in milliseconds. At a shared loss of P per stop, the finish
+difference is (D₂ + 2P) − (D₁ + P) = P − (D₁ − D₂). The plans tie at
+P = D₁ − D₂. Lower losses favor two stops and higher losses favor one stop.
+The margin is the absolute finish difference, zero at a tie.
+
+Each modeled comparison reports `breakEven.tiePitLossMs`, `range` and
+`marginMs`. The exact tie point can fall below or above the supported
+0–600,000 ms interval. In those cases the workspace shows the unclamped
+value and identifies the plan favored throughout the interval. Both endpoints
+are valid. Invalid inputs and infeasible windows yield no break-even estimate.
+
+Window search uses the selected plans. Changing only P adds the same cost
+to every candidate with the same stop count, preserving the ranking and
+tie-breaking order within each search.
+
 ## Worked checks
 
 The preset uses 80,000 ms fresh pace, 200 ms per lap of age, and 20,000 ms of
@@ -87,6 +105,8 @@ With 6,600 ms pit loss, both explicit plans take 1,624,600 ms. With zero pit
 loss, the two-stop plan is 6,600 ms lower. The default windows are laps 7–13
 for one stop and laps 5–10 and 10–15 for two stops. They produce 7 one-stop
 and 35 two-stop candidates, and select lap 10 and laps 6/13 respectively.
+These selected plans also tie at 6.600 s per stop. At the preset 20.000 s
+per stop, one stop is faster by 13.400 s in both modes.
 
 ## Workspace
 

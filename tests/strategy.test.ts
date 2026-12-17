@@ -69,6 +69,7 @@ describe('explicit strategy', () => {
     expect(result.oneStop.totals.totalMs).toBe(55_500);
     expect(result.twoStop.totals.totalMs).toBe(58_440);
     expect(result.difference).toEqual({ baseMs: 2_000, degradationMs: -260, pitLossMs: 1_200, totalMs: 2_940 });
+    expect(result.breakEven).toEqual({ tiePitLossMs: -1_740, range: 'below', marginMs: 2_940 });
     expect(result.cumulativeDelta.map(({ differenceMs }) => differenceMs)).toEqual([-800, -3_000, -760, 1_140, 2_940]);
   });
 
@@ -100,6 +101,50 @@ describe('explicit strategy', () => {
   });
 });
 
+describe('pit-loss break-even', () => {
+  for (const mode of ['explicit', 'windows'] as const) {
+    it.each([
+      ['6.599', 'two-stop', 1],
+      ['6.600', 'equal', 0],
+      ['6.601', 'one-stop', 1],
+      ['20', 'one-stop', 13_400],
+    ] as const)(mode + ' at %s seconds per stop', (loss, lowerTime, marginMs) => {
+      const draft = { ...exampleDraft(), 'assumptions.pitLossMs': loss };
+      const result = modeled(runDraft(draft, mode));
+      expect(result.lowerTime).toBe(lowerTime);
+      expect(result.breakEven).toEqual({ tiePitLossMs: 6_600, range: 'within', marginMs });
+      expect(result.twoStop.plan.stops).toEqual(mode === 'windows' ? [6, 13] : [7, 14]);
+      if (lowerTime === 'equal') {
+        expect(result.oneStop.totals.totalMs).toBe(1_624_600);
+        expect(result.twoStop.totals.totalMs).toBe(1_624_600);
+      }
+    });
+  }
+
+  it.each([
+    [-1, 0, -3, 'below', 'one-stop'],
+    [0, 0, 0, 'within', 'equal'],
+    [200_000, 600_000, 600_000, 'within', 'equal'],
+    [200_001, 600_000, 600_003, 'above', 'two-stop'],
+  ] as const)('keeps the exact threshold for a %i ms pace gap over three laps', (paceGap, loss, tiePitLossMs, range, lowerTime) => {
+    const assumptions = common(3, loss, 80_000, 0);
+    assumptions.compounds.hard.basePaceMs += paceGap;
+    const result = modeled(compareStrategies({ mode: 'explicit', assumptions,
+      oneStop: { compounds: ['hard', 'hard'], stops: [1] },
+      twoStop: { compounds: ['soft', 'soft', 'soft'], stops: [1, 2] },
+    }));
+    expect(result.breakEven).toEqual({ tiePitLossMs, range, marginMs: Math.abs(loss - tiePitLossMs) });
+    expect(result.lowerTime).toBe(lowerTime);
+  });
+
+  it('uses the selected window plans when they differ in driving time from the entered stops', () => {
+    const draft = { ...exampleDraft(), 'oneStop.windows.0.toLap': '7' };
+    const result = modeled(runDraft(draft, 'windows'));
+    expect(result.oneStop.plan.stops).toEqual([7]);
+    expect(result.breakEven).toEqual({ tiePitLossMs: 8_400, range: 'within', marginMs: 11_600 });
+  });
+});
+
 describe('strategy input validation', () => {
   it('rejects malformed requests and validates race length and arithmetic bounds', () => {
     expect(fields(validateComparison(null))).toEqual(['comparison']);
@@ -117,6 +162,8 @@ describe('strategy input validation', () => {
       'assumptions.compounds.medium.degradationMsPerLap', 'assumptions.compounds.hard.degradationMsPerLap',
     ]);
     expect(fields(validateComparison(entered(common(20, 1.5))))).toEqual(['assumptions.pitLossMs']);
+    expect(fields(compareStrategies(entered(common(20, STRATEGY_LIMITS.maxPitLossMs + 1)))))
+      .toEqual(['assumptions.pitLossMs']);
   });
 
   it('rejects unsupported compounds, wrong counts and empty or unordered stints', () => {
@@ -178,6 +225,7 @@ describe('pit-window search', () => {
       search: { oneStop: { candidatesEvaluated: 3 }, twoStop: { status: 'infeasible', candidatesEvaluated: 0 } },
     });
     expect(result).not.toHaveProperty('difference');
+    expect(result).not.toHaveProperty('breakEven');
   });
 
   it('agrees with an independent lap-by-lap exhaustive calculation for varied small races', () => {
