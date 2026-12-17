@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { STRATEGY_LIMITS } from '../../domain/strategy/engine.ts';
 import type { ModeledStrategy, StrategyComparison, TimeComponents } from '../../domain/strategy/engine.ts';
 import { StrategyPlots } from './StrategyPlots.tsx';
 import styles from './Strategy.module.css';
@@ -22,6 +23,30 @@ function ScenarioSummary({ scenario, title, which }: { scenario: ModeledStrategy
     <strong data-scenario-time={which}>{duration(scenario.totals.totalMs)}</strong>
     <small>{scenario.plan.stops.length === 1 ? 'Stop after lap ' : 'Stops after laps '}{scenario.plan.stops.join(' and ')}</small>
   </div>;
+}
+
+function PitLossBreakEven({ result }: { result: StrategyComparison }) {
+  const { tiePitLossMs, range, marginMs } = result.breakEven;
+  const favored = result.lowerTime === 'equal' ? 'Tie' : result.lowerTime === 'one-stop' ? 'One stop' : 'Two stops';
+  const max = STRATEGY_LIMITS.maxPitLossMs;
+  return <section className={styles.breakEven} aria-labelledby="break-even-title">
+    <header className={styles.subhead}>
+      <h3 id="break-even-title">Pit-loss break-even</h3>
+      <small>Supported loss per stop · 0–{seconds(max)}</small>
+    </header>
+    <dl>
+      <div><dt>Current pit loss</dt><dd>{seconds(result.oneStop.assumptions.pitLossMs)}</dd></div>
+      <div><dt>Tie point</dt><dd>{seconds(tiePitLossMs)}</dd></div>
+      <div><dt>Favored plan</dt><dd>{favored}</dd></div>
+      <div><dt>Margin</dt><dd>{seconds(marginMs)}</dd></div>
+    </dl>
+    <p className={styles.note}>
+      {range !== 'within' ? <>The tie point is {range} the supported range. All supported losses favor {favored.toLowerCase()}.</>
+        : tiePitLossMs === 0 ? 'Any positive pit loss favors one stop.'
+        : tiePitLossMs === max ? 'Any lower pit loss favors two stops.'
+        : 'Below the tie point, two stops are faster. Above it, one stop is faster.'}
+    </p>
+  </section>;
 }
 
 function Stints({ scenario, title }: { scenario: ModeledStrategy; title: string }) {
@@ -103,6 +128,7 @@ export function StrategyResults({ result }: { result: StrategyComparison }) {
         {' '}{result.search.oneStop.candidatesEvaluated.toLocaleString('en-US')} one-stop and{' '}
         {result.search.twoStop.candidatesEvaluated.toLocaleString('en-US')} two-stop candidates.</> : 'Entered stops · shared compound assumptions'}
     </p>
+    <PitLossBreakEven result={result} />
     <section className={styles.stints} aria-label="Stint plan">
       <header className={styles.subhead}><h3>Stint plan</h3><small>Completed laps</small></header>
       <Stints scenario={result.oneStop} title="One stop" />
